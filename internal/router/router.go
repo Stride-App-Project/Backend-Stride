@@ -1,0 +1,41 @@
+package router
+
+import (
+	"net/http"
+
+	"github.com/gin-gonic/gin"
+
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/handler"
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/middleware"
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/service"
+)
+
+// Daftar semua alamat (endpoint) API ada di sini.
+func Setup(
+	authHandler *handler.AuthHandler,
+	userHandler *handler.UserHandler,
+	authService *service.AuthService,
+) *gin.Engine {
+	r := gin.Default()
+
+	r.GET("/ping", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"message": "pong"})
+	})
+
+	// Tanpa login
+	auth := r.Group("/auth")
+	{
+		auth.POST("/register", authHandler.Register)
+		auth.POST("/login", authHandler.Login)
+	}
+
+	// Wajib login (ada token)
+	protected := r.Group("/")
+	protected.Use(middleware.Auth(authService))
+	{
+		protected.GET("/me", userHandler.GetMe)
+		// endpoint aktivitas nanti ditambah di sini
+	}
+
+	return r
+}
