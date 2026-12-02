@@ -1,0 +1,44 @@
+package main
+
+import (
+	"log"
+	"time"
+
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/config"
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/database"
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/handler"
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/model"
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/repository"
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/router"
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/service"
+)
+
+func main() {
+	cfg := config.Load()
+	if cfg.JWTSecret == "" {
+		log.Fatal("JWT_SECRET belum diisi di file .env")
+	}
+
+	db, err := database.Connect(cfg)
+	if err != nil {
+		log.Fatal("gagal konek database: ", err)
+	}
+	log.Println("berhasil konek database")
+
+	// Buat/update tabel otomatis dari struct model.
+	if err := db.AutoMigrate(&model.User{}); err != nil {
+		log.Fatal("gagal migrate: ", err)
+	}
+
+	// Rakit semua lapisan: repository -> service -> handler -> router.
+	userRepo := repository.NewUserRepository(db)
+	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
+	authHandler := handler.NewAuthHandler(authService)
+	userHandler := handler.NewUserHandler(authService)
+
+	r := router.Setup(authHandler, userHandler, authService)
+	if err := r.Run(":" + cfg.Port); err != nil {
+		log.Fatal(err)
+	}
+
+}
