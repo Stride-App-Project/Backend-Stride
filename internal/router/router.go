@@ -14,6 +14,7 @@ import (
 func Setup(
 	authHandler *handler.AuthHandler,
 	userHandler *handler.UserHandler,
+	activityHandler *handler.ActivityHandler,
 	authService *service.AuthService,
 ) *gin.Engine {
 	r := gin.Default()
@@ -34,7 +35,10 @@ func Setup(
 	protected.Use(middleware.Auth(authService))
 	{
 		protected.GET("/me", userHandler.GetMe)
-		// endpoint aktivitas nanti ditambah di sini
+
+		protected.POST("/activities", activityHandler.Create)
+		protected.GET("/activities", activityHandler.List)
+		protected.GET("/activities/:id", activityHandler.GetByID)
 	}
 
 	return r
