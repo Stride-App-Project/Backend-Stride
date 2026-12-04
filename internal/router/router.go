@@ -39,6 +39,8 @@ func Setup(
 		protected.POST("/activities", activityHandler.Create)
 		protected.GET("/activities", activityHandler.List)
 		protected.GET("/activities/:id", activityHandler.GetByID)
+		protected.PUT("/activities/:id", activityHandler.Update)
+		protected.DELETE("/activities/:id", activityHandler.Delete)
 	}
 
 	return r

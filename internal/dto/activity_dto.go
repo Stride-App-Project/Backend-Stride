@@ -20,6 +20,13 @@ type CreateActivityRequest struct {
 	Route     []RoutePoint `json:"route" binding:"omitempty,dive"`
 }
 
+// Data untuk mengubah aktivitas. Field boleh dikirim salah satu atau dua-duanya.
+// Pakai pointer supaya bisa dibedakan antara "tidak dikirim" dan "dikirim kosong".
+type UpdateActivityRequest struct {
+	Title *string `json:"title" binding:"omitempty,max=100"`
+	Type  *string `json:"type" binding:"omitempty,oneof=run walk cycle"`
+}
+
 // Balasan aktivitas. Di daftar riwayat "route" dikosongkan (omitempty) supaya ringan.
 type ActivityResponse struct {
 	ID            uint         `json:"id"`

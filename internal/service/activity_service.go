@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"strings"
 
 	"gorm.io/gorm"
 
@@ -14,6 +15,8 @@ import (
 var (
 	ErrInvalidActivity  = errors.New("jarak tidak valid: kirim rute (minimal 2 titik) atau distance_m lebih dari 0")
 	ErrActivityNotFound = errors.New("aktivitas tidak ditemukan")
+	ErrNothingToUpdate  = errors.New("tidak ada yang diubah: kirim title atau type")
+	ErrEmptyTitle       = errors.New("title tidak boleh kosong")
 )
 
 type ActivityService struct {
@@ -84,6 +87,51 @@ func (s *ActivityService) GetByID(userID, id uint) (*dto.ActivityResponse, error
 	return &res, nil
 }
 
+// Update mengubah nama dan/atau jenis aktivitas milik user.
+func (s *ActivityService) Update(userID, id uint, req dto.UpdateActivityRequest) (*dto.ActivityResponse, error) {
+	if req.Title == nil && req.Type == nil {
+		return nil, ErrNothingToUpdate
+	}
+
+	a, err := s.activities.FindByIDAndUser(id, userID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrActivityNotFound
+		}
+		return nil, err
+	}
+
+	if req.Title != nil {
+		title := strings.TrimSpace(*req.Title)
+		if title == "" {
+			return nil, ErrEmptyTitle
+		}
+		a.Title = title
+	}
+	if req.Type != nil {
+		a.Type = *req.Type
+	}
+
+	if err := s.activities.UpdateTitleAndType(a); err != nil {
+		return nil, err
+	}
+
+	res := toActivityResponse(a, false)
+	return &res, nil
+}
+
+// Delete menghapus aktivitas milik user.
+func (s *ActivityService) Delete(userID, id uint) error {
+	affected, err := s.activities.DeleteByIDAndUser(id, userID)
+	if err != nil {
+		return err
+	}
+	if affected == 0 {
+		return ErrActivityNotFound
+	}
+	return nil
+}
+
 func toActivityResponse(a *model.Activity, withRoute bool) dto.ActivityResponse {
 	res := dto.ActivityResponse{
 		ID:            a.ID,
@@ -92,7 +140,7 @@ func toActivityResponse(a *model.Activity, withRoute bool) dto.ActivityResponse 
 		DistanceM:     a.DistanceM,
 		DurationS:     a.DurationS,
 		AvgPaceSPerKm: a.AvgPaceSPerKm,
-		StartedAt:     a.StartedAt,
+		StartedAt:     a.StartedAt.UTC(),
 		IsManual:      a.IsManual,
 	}
 	if withRoute {

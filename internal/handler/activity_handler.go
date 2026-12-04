@@ -68,14 +68,13 @@ func (h *ActivityHandler) List(c *gin.Context) {
 
 // GET /activities/:id
 func (h *ActivityHandler) GetByID(c *gin.Context) {
-	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "id tidak valid"})
+	id, ok := parseID(c)
+	if !ok {
 		return
 	}
 
 	userID := c.GetUint(middleware.UserIDKey)
-	res, err := h.activities.GetByID(userID, uint(id))
+	res, err := h.activities.GetByID(userID, id)
 	if err != nil {
 		if errors.Is(err, service.ErrActivityNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -87,4 +86,66 @@ func (h *ActivityHandler) GetByID(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+// PUT /activities/:id  (ubah title dan/atau type)
+func (h *ActivityHandler) Update(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+
+	var req dto.UpdateActivityRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "data tidak valid: " + err.Error()})
+		return
+	}
+
+	userID := c.GetUint(middleware.UserIDKey)
+	res, err := h.activities.Update(userID, id, req)
+	if err != nil {
+		switch {
+		case errors.Is(err, service.ErrNothingToUpdate), errors.Is(err, service.ErrEmptyTitle):
+			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		case errors.Is(err, service.ErrActivityNotFound):
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		default:
+			log.Println("ubah aktivitas gagal:", err)
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "terjadi kesalahan server"})
+		}
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"data": res})
+}
+
+// DELETE /activities/:id
+func (h *ActivityHandler) Delete(c *gin.Context) {
+	id, ok := parseID(c)
+	if !ok {
+		return
+	}
+
+	userID := c.GetUint(middleware.UserIDKey)
+	if err := h.activities.Delete(userID, id); err != nil {
+		if errors.Is(err, service.ErrActivityNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		log.Println("hapus aktivitas gagal:", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "terjadi kesalahan server"})
+		return
+	}
+
+	c.Status(http.StatusNoContent) // 204, tanpa isi
+}
+
+// parseID membaca :id dari alamat. Kalau salah, langsung membalas 400 dan mengembalikan false.
+func parseID(c *gin.Context) (uint, bool) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "id tidak valid"})
+		return 0, false
+	}
+	return uint(id), true
 }

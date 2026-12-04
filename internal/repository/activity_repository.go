@@ -39,3 +39,15 @@ func (r *ActivityRepository) FindByIDAndUser(id, userID uint) (*model.Activity, 
 	}
 	return &a, nil
 }
+
+// Hanya kolom title dan type yang diubah. Select dipakai supaya nilai kosong tetap ikut tersimpan
+// dan kolom lain (misalnya route) tidak ditulis ulang.
+func (r *ActivityRepository) UpdateTitleAndType(a *model.Activity) error {
+	return r.db.Model(a).Select("Title", "Type").Updates(a).Error
+}
+
+// Mengembalikan jumlah baris yang terhapus (0 berarti tidak ada atau bukan milik user).
+func (r *ActivityRepository) DeleteByIDAndUser(id, userID uint) (int64, error) {
+	res := r.db.Where("id = ? AND user_id = ?", id, userID).Delete(&model.Activity{})
+	return res.RowsAffected, res.Error
+}
