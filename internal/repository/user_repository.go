@@ -35,3 +35,9 @@ func (r *UserRepository) FindByID(id uint) (*model.User, error) {
 	}
 	return &user, nil
 }
+
+// Hanya kolom profil yang ditulis. Select dipakai supaya nilai 0 atau kosong tetap tersimpan
+// dan kolom lain (email, password) tidak tersentuh.
+func (r *UserRepository) UpdateProfile(user *model.User) error {
+	return r.db.Model(user).Select("Name", "PhotoURL", "WeightKg", "WeeklyTargetKm").Updates(user).Error
+}
