@@ -1,6 +1,8 @@
 package repository
 
 import (
+	"time"
+
 	"gorm.io/gorm"
 
 	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/model"
@@ -50,4 +52,46 @@ func (r *ActivityRepository) UpdateTitleAndType(a *model.Activity) error {
 func (r *ActivityRepository) DeleteByIDAndUser(id, userID uint) (int64, error) {
 	res := r.db.Where("id = ? AND user_id = ?", id, userID).Delete(&model.Activity{})
 	return res.RowsAffected, res.Error
+}
+
+// Hasil penjumlahan semua aktivitas satu user.
+type ActivityTotals struct {
+	TotalDistanceM  float64
+	TotalDurationS  int64
+	TotalActivities int64
+}
+
+// COALESCE membuat hasilnya 0 (bukan NULL) kalau user belum punya aktivitas.
+func (r *ActivityRepository) TotalsByUser(userID uint) (ActivityTotals, error) {
+	var t ActivityTotals
+	err := r.db.Model(&model.Activity{}).
+		Select("COALESCE(SUM(distance_m), 0) AS total_distance_m, COALESCE(SUM(duration_s), 0) AS total_duration_s, COUNT(*) AS total_activities").
+		Where("user_id = ?", userID).
+		Scan(&t).Error
+	return t, err
+}
+
+// Total per hari. Nama field dicocokkan dengan nama kolom hasil query (day, distance_m, ...).
+type DailyTotal struct {
+	Day           string
+	DistanceM     float64
+	DurationS     int64
+	ActivityCount int64
+}
+
+// DailyTotals mengelompokkan aktivitas per hari dalam rentang [from, to).
+// Hari ditentukan menurut zona waktu tz (misalnya Asia/Jakarta), bukan UTC,
+// supaya lari jam 05.30 WIB tidak masuk ke hari sebelumnya.
+func (r *ActivityRepository) DailyTotals(userID uint, from, to time.Time, tz string) ([]DailyTotal, error) {
+	var rows []DailyTotal
+	err := r.db.Raw(`
+		SELECT TO_CHAR(started_at AT TIME ZONE CAST(? AS text), 'YYYY-MM-DD') AS day,
+		       COALESCE(SUM(distance_m), 0) AS distance_m,
+		       COALESCE(SUM(duration_s), 0) AS duration_s,
+		       COUNT(*)                     AS activity_count
+		FROM activities
+		WHERE user_id = ? AND started_at >= ? AND started_at < ?
+		GROUP BY day
+		ORDER BY day`, tz, userID, from, to).Scan(&rows).Error
+	return rows, err
 }

@@ -15,6 +15,7 @@ func Setup(
 	authHandler *handler.AuthHandler,
 	userHandler *handler.UserHandler,
 	activityHandler *handler.ActivityHandler,
+	statsHandler *handler.StatsHandler,
 	authService *service.AuthService,
 ) *gin.Engine {
 	r := gin.Default()
@@ -35,12 +36,15 @@ func Setup(
 	protected.Use(middleware.Auth(authService))
 	{
 		protected.GET("/me", userHandler.GetMe)
+		protected.PUT("/me", userHandler.UpdateMe)
 
 		protected.POST("/activities", activityHandler.Create)
 		protected.GET("/activities", activityHandler.List)
 		protected.GET("/activities/:id", activityHandler.GetByID)
 		protected.PUT("/activities/:id", activityHandler.Update)
 		protected.DELETE("/activities/:id", activityHandler.Delete)
+
+		protected.GET("/stats/summary", statsHandler.Summary)
 	}
 
 	return r

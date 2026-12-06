@@ -36,12 +36,15 @@ func main() {
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
 	activityService := service.NewActivityService(activityRepo)
+	profileService := service.NewProfileService(userRepo, activityRepo)
+	statsService := service.NewStatsService(userRepo, activityRepo)
 
 	authHandler := handler.NewAuthHandler(authService)
-	userHandler := handler.NewUserHandler(authService)
+	userHandler := handler.NewUserHandler(profileService)
 	activityHandler := handler.NewActivityHandler(activityService)
+	statsHandler := handler.NewStatsHandler(statsService)
 
-	r := router.Setup(authHandler, userHandler, activityHandler, authService)
+	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, authService)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}
