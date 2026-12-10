@@ -45,6 +45,8 @@ func Setup(
 		protected.PUT("/activities/:id", activityHandler.Update)
 		protected.DELETE("/activities/:id", activityHandler.Delete)
 
+		protected.GET("/feed", activityHandler.Feed)
+
 		protected.GET("/stats/summary", statsHandler.Summary)
 
 		// Sosial: cari teman, profil publik, follow/unfollow
@@ -54,6 +56,7 @@ func Setup(
 		protected.DELETE("/users/:id/follow", socialHandler.Unfollow)
 		protected.GET("/users/:id/followers", socialHandler.Followers)
 		protected.GET("/users/:id/following", socialHandler.Following)
+		protected.GET("/users/:id/activities", activityHandler.UserActivities)
 	}
 
 	return r

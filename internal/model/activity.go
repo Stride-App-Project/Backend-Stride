@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+// Siapa yang boleh melihat sebuah aktivitas.
+const (
+	VisibilityPublic    = "public"    // semua user yang login
+	VisibilityFollowers = "followers" // hanya yang mengikuti pemilik (default)
+	VisibilityPrivate   = "private"   // hanya pemilik
+)
+
 // Satu titik GPS di rute.
 type RoutePoint struct {
 	Lat float64   `json:"lat"`
@@ -58,5 +65,6 @@ type Activity struct {
 	StartedAt     time.Time   `gorm:"index;not null"`
 	Route         RoutePoints `gorm:"type:jsonb"`
 	IsManual      bool        `gorm:"not null;default:false"`
+	Visibility    string      `gorm:"size:10;not null;default:'followers'"`
 	CreatedAt     time.Time
 }

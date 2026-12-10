@@ -36,7 +36,7 @@ func main() {
 	followRepo := repository.NewFollowRepository(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
-	activityService := service.NewActivityService(activityRepo)
+	activityService := service.NewActivityService(activityRepo, userRepo, followRepo)
 	profileService := service.NewProfileService(userRepo, activityRepo)
 	statsService := service.NewStatsService(userRepo, activityRepo)
 	socialService := service.NewSocialService(userRepo, followRepo)

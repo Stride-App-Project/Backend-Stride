@@ -44,18 +44,11 @@ func (h *ActivityHandler) Create(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{"data": res})
 }
 
-// GET /activities?page=1&limit=20
+// GET /activities?page=1&limit=20  (riwayat milik sendiri)
 func (h *ActivityHandler) List(c *gin.Context) {
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
-	if page < 1 {
-		page = 1
-	}
-	if limit < 1 || limit > 100 {
-		limit = 20
-	}
-
+	page, limit := parsePage(c)
 	userID := c.GetUint(middleware.UserIDKey)
+
 	items, err := h.activities.List(userID, page, limit)
 	if err != nil {
 		log.Println("ambil riwayat gagal:", err)
@@ -66,15 +59,15 @@ func (h *ActivityHandler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": items, "page": page, "limit": limit})
 }
 
-// GET /activities/:id
+// GET /activities/:id  (milik sendiri, atau milik orang lain kalau visibilitasnya mengizinkan)
 func (h *ActivityHandler) GetByID(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
 		return
 	}
 
-	userID := c.GetUint(middleware.UserIDKey)
-	res, err := h.activities.GetByID(userID, id)
+	viewerID := c.GetUint(middleware.UserIDKey)
+	res, err := h.activities.GetByID(viewerID, id)
 	if err != nil {
 		if errors.Is(err, service.ErrActivityNotFound) {
 			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
@@ -88,7 +81,7 @@ func (h *ActivityHandler) GetByID(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": res})
 }
 
-// PUT /activities/:id  (ubah title dan/atau type)
+// PUT /activities/:id  (ubah title, type, dan/atau visibility)
 func (h *ActivityHandler) Update(c *gin.Context) {
 	id, ok := parseID(c)
 	if !ok {
@@ -138,6 +131,44 @@ func (h *ActivityHandler) Delete(c *gin.Context) {
 	}
 
 	c.Status(http.StatusNoContent) // 204, tanpa isi
+}
+
+// GET /feed?page=1&limit=20  (aktivitas sendiri + orang yang diikuti)
+func (h *ActivityHandler) Feed(c *gin.Context) {
+	page, limit := parsePage(c)
+	viewerID := c.GetUint(middleware.UserIDKey)
+
+	items, err := h.activities.Feed(viewerID, page, limit)
+	if err != nil {
+		log.Println("ambil feed gagal:", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "terjadi kesalahan server"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"data": items, "page": page, "limit": limit})
+}
+
+// GET /users/:id/activities  (aktivitas seseorang yang boleh dilihat user yang login)
+func (h *ActivityHandler) UserActivities(c *gin.Context) {
+	ownerID, ok := parseID(c)
+	if !ok {
+		return
+	}
+	page, limit := parsePage(c)
+	viewerID := c.GetUint(middleware.UserIDKey)
+
+	items, err := h.activities.UserActivities(viewerID, ownerID, page, limit)
+	if err != nil {
+		if errors.Is(err, service.ErrUserNotFound) {
+			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			return
+		}
+		log.Println("ambil aktivitas user gagal:", err)
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "terjadi kesalahan server"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"data": items, "page": page, "limit": limit})
 }
 
 // parseID membaca :id dari alamat. Kalau salah, langsung membalas 400 dan mengembalikan false.

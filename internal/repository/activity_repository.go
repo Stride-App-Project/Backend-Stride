@@ -20,7 +20,7 @@ func (r *ActivityRepository) Create(a *model.Activity) error {
 	return r.db.Create(a).Error
 }
 
-// Riwayat milik satu user, terbaru dulu. Kolom route tidak diambil supaya ringan.
+// Riwayat milik satu user (semua visibilitas), terbaru dulu. Kolom route tidak diambil supaya ringan.
 func (r *ActivityRepository) ListByUser(userID uint, limit, offset int) ([]model.Activity, error) {
 	var items []model.Activity
 	err := r.db.
@@ -33,6 +33,45 @@ func (r *ActivityRepository) ListByUser(userID uint, limit, offset int) ([]model
 	return items, err
 }
 
+// Aktivitas milik ownerID yang visibilitasnya termasuk daftar visibilities.
+func (r *ActivityRepository) ListVisibleByUser(ownerID uint, visibilities []string, limit, offset int) ([]model.Activity, error) {
+	var items []model.Activity
+	err := r.db.
+		Omit("route").
+		Where("user_id = ? AND visibility IN ?", ownerID, visibilities).
+		Order("started_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&items).Error
+	return items, err
+}
+
+// Feed: aktivitas milik sendiri, ditambah aktivitas orang yang diikuti
+// yang visibilitasnya public atau followers. Aktivitas private orang lain tidak ikut.
+func (r *ActivityRepository) FeedForUser(userID uint, limit, offset int) ([]model.Activity, error) {
+	var items []model.Activity
+	err := r.db.
+		Omit("route").
+		Where(
+			"(user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) AND visibility IN ?) OR user_id = ?",
+			userID, []string{model.VisibilityPublic, model.VisibilityFollowers}, userID,
+		).
+		Order("started_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&items).Error
+	return items, err
+}
+
+// Tanpa pengecekan pemilik. Pengecekan siapa yang boleh melihat dilakukan di service.
+func (r *ActivityRepository) FindByID(id uint) (*model.Activity, error) {
+	var a model.Activity
+	if err := r.db.First(&a, id).Error; err != nil {
+		return nil, err
+	}
+	return &a, nil
+}
+
 // Detail satu aktivitas, hanya kalau milik user tersebut.
 func (r *ActivityRepository) FindByIDAndUser(id, userID uint) (*model.Activity, error) {
 	var a model.Activity
@@ -42,10 +81,10 @@ func (r *ActivityRepository) FindByIDAndUser(id, userID uint) (*model.Activity, 
 	return &a, nil
 }
 
-// Hanya kolom title dan type yang diubah. Select dipakai supaya nilai kosong tetap ikut tersimpan
+// Hanya kolom yang boleh diedit yang ditulis. Select dipakai supaya nilai kosong tetap tersimpan
 // dan kolom lain (misalnya route) tidak ditulis ulang.
-func (r *ActivityRepository) UpdateTitleAndType(a *model.Activity) error {
-	return r.db.Model(a).Select("Title", "Type").Updates(a).Error
+func (r *ActivityRepository) UpdateEditable(a *model.Activity) error {
+	return r.db.Model(a).Select("Title", "Type", "Visibility").Updates(a).Error
 }
 
 // Mengembalikan jumlah baris yang terhapus (0 berarti tidak ada atau bukan milik user).

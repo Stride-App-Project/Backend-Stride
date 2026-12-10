@@ -37,6 +37,16 @@ func (r *UserRepository) FindByID(id uint) (*model.User, error) {
 	return &user, nil
 }
 
+// Ambil banyak user sekaligus dalam satu query.
+func (r *UserRepository) FindByIDs(ids []uint) ([]model.User, error) {
+	var users []model.User
+	if len(ids) == 0 {
+		return users, nil
+	}
+	err := r.db.Where("id IN ?", ids).Find(&users).Error
+	return users, err
+}
+
 // Hanya kolom profil yang ditulis. Select dipakai supaya nilai 0 atau kosong tetap tersimpan
 // dan kolom lain (email, password) tidak tersentuh.
 func (r *UserRepository) UpdateProfile(user *model.User) error {

@@ -15,16 +15,22 @@ import (
 var (
 	ErrInvalidActivity  = errors.New("jarak tidak valid: kirim rute (minimal 2 titik) atau distance_m lebih dari 0")
 	ErrActivityNotFound = errors.New("aktivitas tidak ditemukan")
-	ErrNothingToUpdate  = errors.New("tidak ada yang diubah: kirim title atau type")
+	ErrNothingToUpdate  = errors.New("tidak ada yang diubah: kirim title, type, atau visibility")
 	ErrEmptyTitle       = errors.New("title tidak boleh kosong")
 )
 
 type ActivityService struct {
 	activities *repository.ActivityRepository
+	users      *repository.UserRepository
+	follows    *repository.FollowRepository
 }
 
-func NewActivityService(activities *repository.ActivityRepository) *ActivityService {
-	return &ActivityService{activities: activities}
+func NewActivityService(
+	activities *repository.ActivityRepository,
+	users *repository.UserRepository,
+	follows *repository.FollowRepository,
+) *ActivityService {
+	return &ActivityService{activities: activities, users: users, follows: follows}
 }
 
 func (s *ActivityService) Create(userID uint, req dto.CreateActivityRequest) (*dto.ActivityResponse, error) {
@@ -43,6 +49,11 @@ func (s *ActivityService) Create(userID uint, req dto.CreateActivityRequest) (*d
 		return nil, ErrInvalidActivity
 	}
 
+	visibility := req.Visibility
+	if visibility == "" {
+		visibility = model.VisibilityFollowers
+	}
+
 	a := &model.Activity{
 		UserID:        userID,
 		Title:         req.Title,
@@ -53,6 +64,7 @@ func (s *ActivityService) Create(userID uint, req dto.CreateActivityRequest) (*d
 		StartedAt:     req.StartedAt.UTC(),
 		Route:         route,
 		IsManual:      isManual,
+		Visibility:    visibility,
 	}
 	if err := s.activities.Create(a); err != nil {
 		return nil, err
@@ -62,6 +74,7 @@ func (s *ActivityService) Create(userID uint, req dto.CreateActivityRequest) (*d
 	return &res, nil
 }
 
+// List = riwayat milik sendiri (semua visibilitas).
 func (s *ActivityService) List(userID uint, page, limit int) ([]dto.ActivityResponse, error) {
 	items, err := s.activities.ListByUser(userID, limit, (page-1)*limit)
 	if err != nil {
@@ -75,21 +88,69 @@ func (s *ActivityService) List(userID uint, page, limit int) ([]dto.ActivityResp
 	return result, nil
 }
 
-func (s *ActivityService) GetByID(userID, id uint) (*dto.ActivityResponse, error) {
-	a, err := s.activities.FindByIDAndUser(id, userID)
+// GetByID: pemilik selalu boleh. User lain hanya kalau visibilitasnya mengizinkan.
+// Kalau tidak boleh, balasannya sama dengan "tidak ada" supaya ID tidak bisa ditebak.
+func (s *ActivityService) GetByID(viewerID, id uint) (*dto.FeedItem, error) {
+	a, err := s.activities.FindByID(id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrActivityNotFound
 		}
 		return nil, err
 	}
-	res := toActivityResponse(a, true)
-	return &res, nil
+
+	if a.UserID != viewerID {
+		canSee, err := s.canView(viewerID, a)
+		if err != nil {
+			return nil, err
+		}
+		if !canSee {
+			return nil, ErrActivityNotFound
+		}
+	}
+
+	owner, err := s.users.FindByID(a.UserID)
+	if err != nil {
+		return nil, err
+	}
+
+	item := toFeedItem(a, owner, true)
+	return &item, nil
 }
 
-// Update mengubah nama dan/atau jenis aktivitas milik user.
+// Feed: aktivitas sendiri + aktivitas orang yang diikuti (public dan followers).
+func (s *ActivityService) Feed(viewerID uint, page, limit int) ([]dto.FeedItem, error) {
+	items, err := s.activities.FeedForUser(viewerID, limit, (page-1)*limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.withOwners(items)
+}
+
+// UserActivities: daftar aktivitas seseorang yang boleh dilihat viewer.
+func (s *ActivityService) UserActivities(viewerID, ownerID uint, page, limit int) ([]dto.FeedItem, error) {
+	if _, err := s.users.FindByID(ownerID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
+	}
+
+	visibilities, err := s.allowedVisibilities(viewerID, ownerID)
+	if err != nil {
+		return nil, err
+	}
+
+	items, err := s.activities.ListVisibleByUser(ownerID, visibilities, limit, (page-1)*limit)
+	if err != nil {
+		return nil, err
+	}
+	return s.withOwners(items)
+}
+
+// Update mengubah nama, jenis, dan/atau visibilitas aktivitas milik user.
 func (s *ActivityService) Update(userID, id uint, req dto.UpdateActivityRequest) (*dto.ActivityResponse, error) {
-	if req.Title == nil && req.Type == nil {
+	if req.Title == nil && req.Type == nil && req.Visibility == nil {
 		return nil, ErrNothingToUpdate
 	}
 
@@ -111,8 +172,11 @@ func (s *ActivityService) Update(userID, id uint, req dto.UpdateActivityRequest)
 	if req.Type != nil {
 		a.Type = *req.Type
 	}
+	if req.Visibility != nil {
+		a.Visibility = *req.Visibility
+	}
 
-	if err := s.activities.UpdateTitleAndType(a); err != nil {
+	if err := s.activities.UpdateEditable(a); err != nil {
 		return nil, err
 	}
 
@@ -132,6 +196,73 @@ func (s *ActivityService) Delete(userID, id uint) error {
 	return nil
 }
 
+// canView: apakah viewer (yang bukan pemilik) boleh melihat aktivitas ini.
+func (s *ActivityService) canView(viewerID uint, a *model.Activity) (bool, error) {
+	switch a.Visibility {
+	case model.VisibilityPublic:
+		return true, nil
+	case model.VisibilityFollowers:
+		return s.follows.IsFollowing(viewerID, a.UserID)
+	default: // private
+		return false, nil
+	}
+}
+
+// allowedVisibilities: visibilitas apa saja milik ownerID yang boleh dilihat viewerID.
+func (s *ActivityService) allowedVisibilities(viewerID, ownerID uint) ([]string, error) {
+	if viewerID == ownerID {
+		return []string{model.VisibilityPublic, model.VisibilityFollowers, model.VisibilityPrivate}, nil
+	}
+
+	following, err := s.follows.IsFollowing(viewerID, ownerID)
+	if err != nil {
+		return nil, err
+	}
+	if following {
+		return []string{model.VisibilityPublic, model.VisibilityFollowers}, nil
+	}
+	return []string{model.VisibilityPublic}, nil
+}
+
+// withOwners melengkapi daftar aktivitas dengan data pemiliknya (satu query untuk semua).
+func (s *ActivityService) withOwners(items []model.Activity) ([]dto.FeedItem, error) {
+	seen := make(map[uint]bool)
+	ids := make([]uint, 0, len(items))
+	for _, a := range items {
+		if !seen[a.UserID] {
+			seen[a.UserID] = true
+			ids = append(ids, a.UserID)
+		}
+	}
+
+	owners, err := s.users.FindByIDs(ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := make(map[uint]model.User, len(owners))
+	for _, o := range owners {
+		byID[o.ID] = o
+	}
+
+	result := make([]dto.FeedItem, 0, len(items))
+	for i := range items {
+		owner := byID[items[i].UserID]
+		result = append(result, toFeedItem(&items[i], &owner, false))
+	}
+	return result, nil
+}
+
+func toFeedItem(a *model.Activity, owner *model.User, withRoute bool) dto.FeedItem {
+	return dto.FeedItem{
+		ActivityResponse: toActivityResponse(a, withRoute),
+		User: dto.ActivityOwner{
+			ID:       owner.ID,
+			Name:     owner.Name,
+			PhotoURL: owner.PhotoURL,
+		},
+	}
+}
+
 func toActivityResponse(a *model.Activity, withRoute bool) dto.ActivityResponse {
 	res := dto.ActivityResponse{
 		ID:            a.ID,
@@ -142,6 +273,7 @@ func toActivityResponse(a *model.Activity, withRoute bool) dto.ActivityResponse 
 		AvgPaceSPerKm: a.AvgPaceSPerKm,
 		StartedAt:     a.StartedAt.UTC(),
 		IsManual:      a.IsManual,
+		Visibility:    a.Visibility,
 	}
 	if withRoute {
 		res.Route = make([]dto.RoutePoint, 0, len(a.Route))
