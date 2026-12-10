@@ -4,6 +4,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/model"
+	"github.com/MilkitaCandy/Stride-App-Project/Backend-Stride/internal/util"
 )
 
 // Repository: hanya urusan database, tanpa aturan bisnis.
@@ -40,4 +41,16 @@ func (r *UserRepository) FindByID(id uint) (*model.User, error) {
 // dan kolom lain (email, password) tidak tersentuh.
 func (r *UserRepository) UpdateProfile(user *model.User) error {
 	return r.db.Model(user).Select("Name", "PhotoURL", "WeightKg", "WeeklyTargetKm").Updates(user).Error
+}
+
+// Cari user berdasarkan nama (tanpa peduli huruf besar/kecil), tidak termasuk user itu sendiri.
+func (r *UserRepository) SearchByName(q string, excludeID uint, limit, offset int) ([]model.User, error) {
+	var users []model.User
+	err := r.db.
+		Where("name ILIKE ? AND id <> ?", "%"+util.EscapeLike(q)+"%", excludeID).
+		Order("name ASC").
+		Limit(limit).
+		Offset(offset).
+		Find(&users).Error
+	return users, err
 }

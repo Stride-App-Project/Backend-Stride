@@ -16,6 +16,7 @@ func Setup(
 	userHandler *handler.UserHandler,
 	activityHandler *handler.ActivityHandler,
 	statsHandler *handler.StatsHandler,
+	socialHandler *handler.SocialHandler,
 	authService *service.AuthService,
 ) *gin.Engine {
 	r := gin.Default()
@@ -45,6 +46,14 @@ func Setup(
 		protected.DELETE("/activities/:id", activityHandler.Delete)
 
 		protected.GET("/stats/summary", statsHandler.Summary)
+
+		// Sosial: cari teman, profil publik, follow/unfollow
+		protected.GET("/users", socialHandler.Search)
+		protected.GET("/users/:id", socialHandler.Profile)
+		protected.POST("/users/:id/follow", socialHandler.Follow)
+		protected.DELETE("/users/:id/follow", socialHandler.Unfollow)
+		protected.GET("/users/:id/followers", socialHandler.Followers)
+		protected.GET("/users/:id/following", socialHandler.Following)
 	}
 
 	return r

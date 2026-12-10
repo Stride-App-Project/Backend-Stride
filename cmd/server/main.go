@@ -26,25 +26,28 @@ func main() {
 	log.Println("berhasil konek database")
 
 	// Buat/update tabel otomatis dari struct model.
-	if err := db.AutoMigrate(&model.User{}, &model.Activity{}); err != nil {
+	if err := db.AutoMigrate(&model.User{}, &model.Activity{}, &model.Follow{}); err != nil {
 		log.Fatal("gagal migrate: ", err)
 	}
 
 	// Rakit semua lapisan: repository -> service -> handler -> router.
 	userRepo := repository.NewUserRepository(db)
 	activityRepo := repository.NewActivityRepository(db)
+	followRepo := repository.NewFollowRepository(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
 	activityService := service.NewActivityService(activityRepo)
 	profileService := service.NewProfileService(userRepo, activityRepo)
 	statsService := service.NewStatsService(userRepo, activityRepo)
+	socialService := service.NewSocialService(userRepo, followRepo)
 
 	authHandler := handler.NewAuthHandler(authService)
 	userHandler := handler.NewUserHandler(profileService)
 	activityHandler := handler.NewActivityHandler(activityService)
 	statsHandler := handler.NewStatsHandler(statsService)
+	socialHandler := handler.NewSocialHandler(socialService)
 
-	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, authService)
+	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, authService)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}
