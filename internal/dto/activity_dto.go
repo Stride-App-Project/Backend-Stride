@@ -44,16 +44,19 @@ type ActivityResponse struct {
 	Route         []RoutePoint `json:"route,omitempty"`
 }
 
-// Pemilik aktivitas (untuk feed dan detail aktivitas orang lain).
+// Pemilik aktivitas (untuk feed, detail, komentar, dan daftar yang menyukai).
 type ActivityOwner struct {
 	ID       uint   `json:"id"`
 	Name     string `json:"name"`
 	PhotoURL string `json:"photo_url"`
 }
 
-// Aktivitas beserta pemiliknya. Field ActivityResponse ikut "diratakan" di JSON,
-// jadi bentuknya sama seperti ActivityResponse ditambah satu field "user".
+// Aktivitas beserta pemiliknya dan jumlah suka/komentar. Field ActivityResponse ikut
+// "diratakan" di JSON, jadi bentuknya sama seperti ActivityResponse ditambah field di bawah.
 type FeedItem struct {
 	ActivityResponse
-	User ActivityOwner `json:"user"`
+	User         ActivityOwner `json:"user"`
+	LikeCount    int64         `json:"like_count"`
+	CommentCount int64         `json:"comment_count"`
+	LikedByMe    bool          `json:"liked_by_me"`
 }

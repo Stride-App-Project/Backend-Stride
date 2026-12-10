@@ -17,6 +17,7 @@ func Setup(
 	activityHandler *handler.ActivityHandler,
 	statsHandler *handler.StatsHandler,
 	socialHandler *handler.SocialHandler,
+	engagementHandler *handler.EngagementHandler,
 	authService *service.AuthService,
 ) *gin.Engine {
 	r := gin.Default()
@@ -44,6 +45,14 @@ func Setup(
 		protected.GET("/activities/:id", activityHandler.GetByID)
 		protected.PUT("/activities/:id", activityHandler.Update)
 		protected.DELETE("/activities/:id", activityHandler.Delete)
+
+		// Suka dan komentar
+		protected.POST("/activities/:id/like", engagementHandler.Like)
+		protected.DELETE("/activities/:id/like", engagementHandler.Unlike)
+		protected.GET("/activities/:id/likes", engagementHandler.Likers)
+		protected.POST("/activities/:id/comments", engagementHandler.AddComment)
+		protected.GET("/activities/:id/comments", engagementHandler.Comments)
+		protected.DELETE("/comments/:id", engagementHandler.DeleteComment)
 
 		protected.GET("/feed", activityHandler.Feed)
 

@@ -87,10 +87,25 @@ func (r *ActivityRepository) UpdateEditable(a *model.Activity) error {
 	return r.db.Model(a).Select("Title", "Type", "Visibility").Updates(a).Error
 }
 
-// Mengembalikan jumlah baris yang terhapus (0 berarti tidak ada atau bukan milik user).
+// Menghapus aktivitas milik user beserta suka dan komentarnya, dalam satu transaksi.
+// Mengembalikan jumlah aktivitas yang terhapus (0 berarti tidak ada atau bukan milik user).
 func (r *ActivityRepository) DeleteByIDAndUser(id, userID uint) (int64, error) {
-	res := r.db.Where("id = ? AND user_id = ?", id, userID).Delete(&model.Activity{})
-	return res.RowsAffected, res.Error
+	var affected int64
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("id = ? AND user_id = ?", id, userID).Delete(&model.Activity{})
+		if res.Error != nil {
+			return res.Error
+		}
+		affected = res.RowsAffected
+		if affected == 0 {
+			return nil
+		}
+		if err := tx.Where("activity_id = ?", id).Delete(&model.Like{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("activity_id = ?", id).Delete(&model.Comment{}).Error
+	})
+	return affected, err
 }
 
 // Hasil penjumlahan semua aktivitas satu user.

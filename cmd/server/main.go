@@ -26,7 +26,13 @@ func main() {
 	log.Println("berhasil konek database")
 
 	// Buat/update tabel otomatis dari struct model.
-	if err := db.AutoMigrate(&model.User{}, &model.Activity{}, &model.Follow{}); err != nil {
+	if err := db.AutoMigrate(
+		&model.User{},
+		&model.Activity{},
+		&model.Follow{},
+		&model.Like{},
+		&model.Comment{},
+	); err != nil {
 		log.Fatal("gagal migrate: ", err)
 	}
 
@@ -34,20 +40,24 @@ func main() {
 	userRepo := repository.NewUserRepository(db)
 	activityRepo := repository.NewActivityRepository(db)
 	followRepo := repository.NewFollowRepository(db)
+	likeRepo := repository.NewLikeRepository(db)
+	commentRepo := repository.NewCommentRepository(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
-	activityService := service.NewActivityService(activityRepo, userRepo, followRepo)
+	activityService := service.NewActivityService(activityRepo, userRepo, followRepo, likeRepo, commentRepo)
 	profileService := service.NewProfileService(userRepo, activityRepo)
 	statsService := service.NewStatsService(userRepo, activityRepo)
 	socialService := service.NewSocialService(userRepo, followRepo)
+	engagementService := service.NewEngagementService(activityService, activityRepo, userRepo, followRepo, likeRepo, commentRepo)
 
 	authHandler := handler.NewAuthHandler(authService)
 	userHandler := handler.NewUserHandler(profileService)
 	activityHandler := handler.NewActivityHandler(activityService)
 	statsHandler := handler.NewStatsHandler(statsService)
 	socialHandler := handler.NewSocialHandler(socialService)
+	engagementHandler := handler.NewEngagementHandler(engagementService)
 
-	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, authService)
+	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, authService)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}

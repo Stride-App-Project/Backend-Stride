@@ -23,14 +23,24 @@ type ActivityService struct {
 	activities *repository.ActivityRepository
 	users      *repository.UserRepository
 	follows    *repository.FollowRepository
+	likes      *repository.LikeRepository
+	comments   *repository.CommentRepository
 }
 
 func NewActivityService(
 	activities *repository.ActivityRepository,
 	users *repository.UserRepository,
 	follows *repository.FollowRepository,
+	likes *repository.LikeRepository,
+	comments *repository.CommentRepository,
 ) *ActivityService {
-	return &ActivityService{activities: activities, users: users, follows: follows}
+	return &ActivityService{
+		activities: activities,
+		users:      users,
+		follows:    follows,
+		likes:      likes,
+		comments:   comments,
+	}
 }
 
 func (s *ActivityService) Create(userID uint, req dto.CreateActivityRequest) (*dto.ActivityResponse, error) {
@@ -88,9 +98,10 @@ func (s *ActivityService) List(userID uint, page, limit int) ([]dto.ActivityResp
 	return result, nil
 }
 
-// GetByID: pemilik selalu boleh. User lain hanya kalau visibilitasnya mengizinkan.
+// FindVisible mengembalikan aktivitas kalau viewer boleh melihatnya:
+// pemilik selalu boleh, user lain hanya kalau visibilitasnya mengizinkan.
 // Kalau tidak boleh, balasannya sama dengan "tidak ada" supaya ID tidak bisa ditebak.
-func (s *ActivityService) GetByID(viewerID, id uint) (*dto.FeedItem, error) {
+func (s *ActivityService) FindVisible(viewerID, id uint) (*model.Activity, error) {
 	a, err := s.activities.FindByID(id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -99,14 +110,25 @@ func (s *ActivityService) GetByID(viewerID, id uint) (*dto.FeedItem, error) {
 		return nil, err
 	}
 
-	if a.UserID != viewerID {
-		canSee, err := s.canView(viewerID, a)
-		if err != nil {
-			return nil, err
-		}
-		if !canSee {
-			return nil, ErrActivityNotFound
-		}
+	if a.UserID == viewerID {
+		return a, nil
+	}
+
+	canSee, err := s.canView(viewerID, a)
+	if err != nil {
+		return nil, err
+	}
+	if !canSee {
+		return nil, ErrActivityNotFound
+	}
+	return a, nil
+}
+
+// GetByID: detail aktivitas beserta pemilik, jumlah suka, dan jumlah komentar.
+func (s *ActivityService) GetByID(viewerID, id uint) (*dto.FeedItem, error) {
+	a, err := s.FindVisible(viewerID, id)
+	if err != nil {
+		return nil, err
 	}
 
 	owner, err := s.users.FindByID(a.UserID)
@@ -114,8 +136,11 @@ func (s *ActivityService) GetByID(viewerID, id uint) (*dto.FeedItem, error) {
 		return nil, err
 	}
 
-	item := toFeedItem(a, owner, true)
-	return &item, nil
+	items := []dto.FeedItem{toFeedItem(a, owner, true)}
+	if err := s.addEngagement(viewerID, items); err != nil {
+		return nil, err
+	}
+	return &items[0], nil
 }
 
 // Feed: aktivitas sendiri + aktivitas orang yang diikuti (public dan followers).
@@ -124,7 +149,7 @@ func (s *ActivityService) Feed(viewerID uint, page, limit int) ([]dto.FeedItem, 
 	if err != nil {
 		return nil, err
 	}
-	return s.withOwners(items)
+	return s.withOwners(viewerID, items)
 }
 
 // UserActivities: daftar aktivitas seseorang yang boleh dilihat viewer.
@@ -145,7 +170,7 @@ func (s *ActivityService) UserActivities(viewerID, ownerID uint, page, limit int
 	if err != nil {
 		return nil, err
 	}
-	return s.withOwners(items)
+	return s.withOwners(viewerID, items)
 }
 
 // Update mengubah nama, jenis, dan/atau visibilitas aktivitas milik user.
@@ -184,7 +209,7 @@ func (s *ActivityService) Update(userID, id uint, req dto.UpdateActivityRequest)
 	return &res, nil
 }
 
-// Delete menghapus aktivitas milik user.
+// Delete menghapus aktivitas milik user (beserta suka dan komentarnya).
 func (s *ActivityService) Delete(userID, id uint) error {
 	affected, err := s.activities.DeleteByIDAndUser(id, userID)
 	if err != nil {
@@ -224,8 +249,9 @@ func (s *ActivityService) allowedVisibilities(viewerID, ownerID uint) ([]string,
 	return []string{model.VisibilityPublic}, nil
 }
 
-// withOwners melengkapi daftar aktivitas dengan data pemiliknya (satu query untuk semua).
-func (s *ActivityService) withOwners(items []model.Activity) ([]dto.FeedItem, error) {
+// withOwners melengkapi daftar aktivitas dengan data pemilik, jumlah suka, dan jumlah komentar.
+// Semuanya diambil dengan satu query per jenis data, bukan satu query per aktivitas.
+func (s *ActivityService) withOwners(viewerID uint, items []model.Activity) ([]dto.FeedItem, error) {
 	seen := make(map[uint]bool)
 	ids := make([]uint, 0, len(items))
 	for _, a := range items {
@@ -249,7 +275,44 @@ func (s *ActivityService) withOwners(items []model.Activity) ([]dto.FeedItem, er
 		owner := byID[items[i].UserID]
 		result = append(result, toFeedItem(&items[i], &owner, false))
 	}
+
+	if err := s.addEngagement(viewerID, result); err != nil {
+		return nil, err
+	}
 	return result, nil
+}
+
+// addEngagement mengisi like_count, comment_count, dan liked_by_me untuk semua item.
+func (s *ActivityService) addEngagement(viewerID uint, items []dto.FeedItem) error {
+	if len(items) == 0 {
+		return nil
+	}
+
+	ids := make([]uint, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+
+	likeCounts, err := s.likes.CountByActivities(ids)
+	if err != nil {
+		return err
+	}
+	commentCounts, err := s.comments.CountByActivities(ids)
+	if err != nil {
+		return err
+	}
+	liked, err := s.likes.LikedAmong(viewerID, ids)
+	if err != nil {
+		return err
+	}
+
+	for i := range items {
+		id := items[i].ID
+		items[i].LikeCount = likeCounts[id]
+		items[i].CommentCount = commentCounts[id]
+		items[i].LikedByMe = liked[id]
+	}
+	return nil
 }
 
 func toFeedItem(a *model.Activity, owner *model.User, withRoute bool) dto.FeedItem {
