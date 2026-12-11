@@ -18,6 +18,7 @@ func Setup(
 	statsHandler *handler.StatsHandler,
 	socialHandler *handler.SocialHandler,
 	engagementHandler *handler.EngagementHandler,
+	leaderboardHandler *handler.LeaderboardHandler,
 	authService *service.AuthService,
 ) *gin.Engine {
 	r := gin.Default()
@@ -55,6 +56,7 @@ func Setup(
 		protected.DELETE("/comments/:id", engagementHandler.DeleteComment)
 
 		protected.GET("/feed", activityHandler.Feed)
+		protected.GET("/leaderboard", leaderboardHandler.Get)
 
 		protected.GET("/stats/summary", statsHandler.Summary)
 

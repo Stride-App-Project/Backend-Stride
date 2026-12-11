@@ -42,6 +42,7 @@ func main() {
 	followRepo := repository.NewFollowRepository(db)
 	likeRepo := repository.NewLikeRepository(db)
 	commentRepo := repository.NewCommentRepository(db)
+	leaderboardRepo := repository.NewLeaderboardRepository(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
 	activityService := service.NewActivityService(activityRepo, userRepo, followRepo, likeRepo, commentRepo)
@@ -49,6 +50,7 @@ func main() {
 	statsService := service.NewStatsService(userRepo, activityRepo)
 	socialService := service.NewSocialService(userRepo, followRepo)
 	engagementService := service.NewEngagementService(activityService, activityRepo, userRepo, followRepo, likeRepo, commentRepo)
+	leaderboardService := service.NewLeaderboardService(leaderboardRepo)
 
 	authHandler := handler.NewAuthHandler(authService)
 	userHandler := handler.NewUserHandler(profileService)
@@ -56,8 +58,9 @@ func main() {
 	statsHandler := handler.NewStatsHandler(statsService)
 	socialHandler := handler.NewSocialHandler(socialService)
 	engagementHandler := handler.NewEngagementHandler(engagementService)
+	leaderboardHandler := handler.NewLeaderboardHandler(leaderboardService)
 
-	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, authService)
+	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, leaderboardHandler, authService)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}
