@@ -31,6 +31,9 @@ type UpdateActivityRequest struct {
 }
 
 // Balasan aktivitas. Di daftar "route" dikosongkan (omitempty) supaya ringan.
+//
+// "calories" adalah estimasi kalori dan hanya muncul untuk pemilik aktivitas yang sudah
+// mengisi berat badan. Aktivitas orang lain tidak membawa kalori (berat badan itu data pribadi).
 type ActivityResponse struct {
 	ID            uint         `json:"id"`
 	Title         string       `json:"title"`
@@ -41,6 +44,7 @@ type ActivityResponse struct {
 	StartedAt     time.Time    `json:"started_at"`
 	IsManual      bool         `json:"is_manual"`
 	Visibility    string       `json:"visibility"`
+	Calories      *int         `json:"calories,omitempty"`
 	Route         []RoutePoint `json:"route,omitempty"`
 }
 

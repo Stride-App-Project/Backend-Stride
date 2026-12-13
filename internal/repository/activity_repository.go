@@ -152,27 +152,30 @@ func (r *ActivityRepository) TotalsByUser(userID uint) (ActivityTotals, error) {
 	return t, err
 }
 
-// Total per hari. Nama field dicocokkan dengan nama kolom hasil query (day, distance_m, ...).
+// Total per hari dan per jenis aktivitas. Nama field dicocokkan dengan nama kolom hasil query.
+// Dikelompokkan per jenis supaya kalori bisa dihitung dengan faktor yang berbeda tiap jenis.
 type DailyTotal struct {
 	Day           string
+	Type          string
 	DistanceM     float64
 	DurationS     int64
 	ActivityCount int64
 }
 
-// DailyTotals mengelompokkan aktivitas per hari dalam rentang [from, to).
+// DailyTotals mengelompokkan aktivitas per hari dan jenis dalam rentang [from, to).
 // Hari ditentukan menurut zona waktu tz (misalnya Asia/Jakarta), bukan UTC,
 // supaya lari jam 05.30 WIB tidak masuk ke hari sebelumnya.
 func (r *ActivityRepository) DailyTotals(userID uint, from, to time.Time, tz string) ([]DailyTotal, error) {
 	var rows []DailyTotal
 	err := r.db.Raw(`
 		SELECT TO_CHAR(started_at AT TIME ZONE CAST(? AS text), 'YYYY-MM-DD') AS day,
+		       type                         AS type,
 		       COALESCE(SUM(distance_m), 0) AS distance_m,
 		       COALESCE(SUM(duration_s), 0) AS duration_s,
 		       COUNT(*)                     AS activity_count
 		FROM activities
 		WHERE user_id = ? AND started_at >= ? AND started_at < ?
-		GROUP BY day
-		ORDER BY day`, tz, userID, from, to).Scan(&rows).Error
+		GROUP BY day, type
+		ORDER BY day, type`, tz, userID, from, to).Scan(&rows).Error
 	return rows, err
 }

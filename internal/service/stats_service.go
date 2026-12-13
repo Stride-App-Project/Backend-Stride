@@ -29,6 +29,14 @@ func NewStatsService(users *repository.UserRepository, activities *repository.Ac
 	return &StatsService{users: users, activities: activities}
 }
 
+// Penjumlahan per hari. kcal sengaja disimpan belum dibulatkan, dibulatkan sekali di akhir.
+type dayAgg struct {
+	distance float64
+	duration int64
+	count    int64
+	kcal     float64
+}
+
 // Summary membuat ringkasan satu minggu (Senin-Minggu) atau satu bulan kalender.
 // date = tanggal acuan (kosong = hari ini), tz = zona waktu user.
 func (s *StatsService) Summary(userID uint, period, dateStr, tz string) (*dto.SummaryResponse, error) {
@@ -61,63 +69,93 @@ func (s *StatsService) Summary(userID uint, period, dateStr, tz string) (*dto.Su
 		return nil, err
 	}
 
+	// Berat badan dipakai untuk kalori, dan target mingguan untuk progres.
+	user, err := s.users.FindByID(userID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, ErrUserNotFound
+		}
+		return nil, err
+	}
+	weight := user.WeightKg
+	hasWeight := weight > 0
+
 	rows, err := s.activities.DailyTotals(userID, start.UTC(), end.UTC(), loc.String())
 	if err != nil {
 		return nil, err
 	}
-	byDay := make(map[string]repository.DailyTotal, len(rows))
+
+	// Satu hari bisa punya beberapa baris (satu per jenis aktivitas), jadi dijumlahkan dulu.
+	byDay := make(map[string]*dayAgg, len(rows))
 	for _, row := range rows {
-		byDay[row.Day] = row
+		agg := byDay[row.Day]
+		if agg == nil {
+			agg = &dayAgg{}
+			byDay[row.Day] = agg
+		}
+		agg.distance += row.DistanceM
+		agg.duration += row.DurationS
+		agg.count += row.ActivityCount
+		agg.kcal += util.EstimateCalories(weight, row.DistanceM, row.Type)
 	}
 
 	// Satu entri per hari, termasuk hari tanpa aktivitas (nilai 0), supaya grafik tinggal dipakai.
 	days := make([]dto.DaySummary, 0, 31)
-	var totalDistance float64
-	var totalDuration, totalCount int64
+	var total dayAgg
 	for d := start; d.Before(end); d = d.AddDate(0, 0, 1) {
 		key := d.Format("2006-01-02")
-		row := byDay[key]
-		days = append(days, dto.DaySummary{
+
+		var agg dayAgg
+		if found := byDay[key]; found != nil {
+			agg = *found
+		}
+
+		day := dto.DaySummary{
 			Date:       key,
-			DistanceM:  row.DistanceM,
-			DurationS:  row.DurationS,
-			Activities: row.ActivityCount,
-		})
-		totalDistance += row.DistanceM
-		totalDuration += row.DurationS
-		totalCount += row.ActivityCount
+			DistanceM:  agg.distance,
+			DurationS:  agg.duration,
+			Activities: agg.count,
+		}
+		if hasWeight {
+			kcal := util.RoundKcal(agg.kcal)
+			day.Calories = &kcal
+		}
+		days = append(days, day)
+
+		total.distance += agg.distance
+		total.duration += agg.duration
+		total.count += agg.count
+		total.kcal += agg.kcal
+	}
+
+	totals := dto.SummaryTotals{
+		DistanceM:     total.distance,
+		DurationS:     total.duration,
+		Activities:    total.count,
+		AvgPaceSPerKm: util.PaceSecPerKm(total.distance, int(total.duration)),
+	}
+	if hasWeight {
+		kcal := util.RoundKcal(total.kcal)
+		totals.Calories = &kcal
 	}
 
 	res := &dto.SummaryResponse{
-		Period:   period,
-		From:     start.Format("2006-01-02"),
-		To:       end.AddDate(0, 0, -1).Format("2006-01-02"),
-		Timezone: loc.String(),
-		Totals: dto.SummaryTotals{
-			DistanceM:     totalDistance,
-			DurationS:     totalDuration,
-			Activities:    totalCount,
-			AvgPaceSPerKm: util.PaceSecPerKm(totalDistance, int(totalDuration)),
-		},
-		Days: days,
+		Period:            period,
+		From:              start.Format("2006-01-02"),
+		To:                end.AddDate(0, 0, -1).Format("2006-01-02"),
+		Timezone:          loc.String(),
+		CaloriesAvailable: hasWeight,
+		Totals:            totals,
+		Days:              days,
 	}
 
 	// Progres target hanya untuk ringkasan mingguan.
-	if period == "week" {
-		user, err := s.users.FindByID(userID)
-		if err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return nil, ErrUserNotFound
-			}
-			return nil, err
-		}
-		if user.WeeklyTargetKm > 0 {
-			doneKm := totalDistance / 1000
-			res.Target = &dto.TargetProgress{
-				TargetKm: user.WeeklyTargetKm,
-				DoneKm:   round(doneKm, 2),
-				Percent:  round(doneKm/user.WeeklyTargetKm*100, 1),
-			}
+	if period == "week" && user.WeeklyTargetKm > 0 {
+		doneKm := total.distance / 1000
+		res.Target = &dto.TargetProgress{
+			TargetKm: user.WeeklyTargetKm,
+			DoneKm:   round(doneKm, 2),
+			Percent:  round(doneKm/user.WeeklyTargetKm*100, 1),
 		}
 	}
 
