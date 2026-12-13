@@ -32,6 +32,7 @@ func main() {
 		&model.Follow{},
 		&model.Like{},
 		&model.Comment{},
+		&model.Notification{},
 	); err != nil {
 		log.Fatal("gagal migrate: ", err)
 	}
@@ -43,13 +44,15 @@ func main() {
 	likeRepo := repository.NewLikeRepository(db)
 	commentRepo := repository.NewCommentRepository(db)
 	leaderboardRepo := repository.NewLeaderboardRepository(db)
+	notificationRepo := repository.NewNotificationRepository(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
+	notificationService := service.NewNotificationService(notificationRepo, userRepo, activityRepo)
 	activityService := service.NewActivityService(activityRepo, userRepo, followRepo, likeRepo, commentRepo)
 	profileService := service.NewProfileService(userRepo, activityRepo)
 	statsService := service.NewStatsService(userRepo, activityRepo)
-	socialService := service.NewSocialService(userRepo, followRepo)
-	engagementService := service.NewEngagementService(activityService, activityRepo, userRepo, followRepo, likeRepo, commentRepo)
+	socialService := service.NewSocialService(userRepo, followRepo, notificationService)
+	engagementService := service.NewEngagementService(activityService, activityRepo, userRepo, followRepo, likeRepo, commentRepo, notificationService)
 	leaderboardService := service.NewLeaderboardService(leaderboardRepo)
 
 	authHandler := handler.NewAuthHandler(authService)
@@ -59,8 +62,9 @@ func main() {
 	socialHandler := handler.NewSocialHandler(socialService)
 	engagementHandler := handler.NewEngagementHandler(engagementService)
 	leaderboardHandler := handler.NewLeaderboardHandler(leaderboardService)
+	notificationHandler := handler.NewNotificationHandler(notificationService)
 
-	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, leaderboardHandler, authService)
+	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, leaderboardHandler, notificationHandler, authService)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}

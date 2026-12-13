@@ -16,9 +16,11 @@ func NewFollowRepository(db *gorm.DB) *FollowRepository {
 }
 
 // Create aman dipanggil berulang: kalau sudah mengikuti, tidak error dan tidak dobel.
-func (r *FollowRepository) Create(followerID, followeeID uint) error {
+// Mengembalikan true kalau barisnya benar-benar baru dibuat.
+func (r *FollowRepository) Create(followerID, followeeID uint) (bool, error) {
 	f := &model.Follow{FollowerID: followerID, FolloweeID: followeeID}
-	return r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(f).Error
+	res := r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(f)
+	return res.RowsAffected > 0, res.Error
 }
 
 // Delete aman dipanggil berulang: kalau memang tidak mengikuti, tidak error.

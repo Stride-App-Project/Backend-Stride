@@ -19,12 +19,13 @@ var (
 // EngagementService mengurus suka dan komentar.
 // Aturan utama: kamu hanya bisa menyukai atau mengomentari aktivitas yang boleh kamu lihat.
 type EngagementService struct {
-	activities   *ActivityService
-	activityRepo *repository.ActivityRepository
-	users        *repository.UserRepository
-	follows      *repository.FollowRepository
-	likes        *repository.LikeRepository
-	comments     *repository.CommentRepository
+	activities    *ActivityService
+	activityRepo  *repository.ActivityRepository
+	users         *repository.UserRepository
+	follows       *repository.FollowRepository
+	likes         *repository.LikeRepository
+	comments      *repository.CommentRepository
+	notifications *NotificationService
 }
 
 func NewEngagementService(
@@ -34,34 +35,45 @@ func NewEngagementService(
 	follows *repository.FollowRepository,
 	likes *repository.LikeRepository,
 	comments *repository.CommentRepository,
+	notifications *NotificationService,
 ) *EngagementService {
 	return &EngagementService{
-		activities:   activities,
-		activityRepo: activityRepo,
-		users:        users,
-		follows:      follows,
-		likes:        likes,
-		comments:     comments,
+		activities:    activities,
+		activityRepo:  activityRepo,
+		users:         users,
+		follows:       follows,
+		likes:         likes,
+		comments:      comments,
+		notifications: notifications,
 	}
 }
 
 func (s *EngagementService) Like(viewerID, activityID uint) (*dto.LikeState, error) {
-	if _, err := s.activities.FindVisible(viewerID, activityID); err != nil {
+	a, err := s.activities.FindVisible(viewerID, activityID)
+	if err != nil {
 		return nil, err
 	}
-	if err := s.likes.Create(viewerID, activityID); err != nil {
+
+	created, err := s.likes.Create(viewerID, activityID)
+	if err != nil {
 		return nil, err
+	}
+	if created {
+		s.notifications.Notify(a.UserID, viewerID, model.NotifLike, activityID, "")
 	}
 	return s.likeState(activityID, true)
 }
 
 func (s *EngagementService) Unlike(viewerID, activityID uint) (*dto.LikeState, error) {
-	if _, err := s.activities.FindVisible(viewerID, activityID); err != nil {
+	a, err := s.activities.FindVisible(viewerID, activityID)
+	if err != nil {
 		return nil, err
 	}
+
 	if err := s.likes.Delete(viewerID, activityID); err != nil {
 		return nil, err
 	}
+	s.notifications.Retract(a.UserID, viewerID, model.NotifLike, activityID)
 	return s.likeState(activityID, false)
 }
 
@@ -106,7 +118,8 @@ func (s *EngagementService) Likers(viewerID, activityID uint, page, limit int) (
 }
 
 func (s *EngagementService) AddComment(viewerID, activityID uint, content string) (*dto.CommentResponse, error) {
-	if _, err := s.activities.FindVisible(viewerID, activityID); err != nil {
+	a, err := s.activities.FindVisible(viewerID, activityID)
+	if err != nil {
 		return nil, err
 	}
 
@@ -119,6 +132,7 @@ func (s *EngagementService) AddComment(viewerID, activityID uint, content string
 	if err := s.comments.Create(c); err != nil {
 		return nil, err
 	}
+	s.notifications.Notify(a.UserID, viewerID, model.NotifComment, activityID, content)
 
 	author, err := s.users.FindByID(viewerID)
 	if err != nil {

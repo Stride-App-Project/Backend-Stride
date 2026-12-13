@@ -19,6 +19,7 @@ func Setup(
 	socialHandler *handler.SocialHandler,
 	engagementHandler *handler.EngagementHandler,
 	leaderboardHandler *handler.LeaderboardHandler,
+	notificationHandler *handler.NotificationHandler,
 	authService *service.AuthService,
 ) *gin.Engine {
 	r := gin.Default()
@@ -57,6 +58,11 @@ func Setup(
 
 		protected.GET("/feed", activityHandler.Feed)
 		protected.GET("/leaderboard", leaderboardHandler.Get)
+
+		// Notifikasi
+		protected.GET("/notifications", notificationHandler.List)
+		protected.GET("/notifications/unread-count", notificationHandler.UnreadCount)
+		protected.POST("/notifications/read", notificationHandler.Read)
 
 		protected.GET("/stats/summary", statsHandler.Summary)
 

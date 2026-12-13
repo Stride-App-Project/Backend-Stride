@@ -18,12 +18,17 @@ var (
 )
 
 type SocialService struct {
-	users   *repository.UserRepository
-	follows *repository.FollowRepository
+	users         *repository.UserRepository
+	follows       *repository.FollowRepository
+	notifications *NotificationService
 }
 
-func NewSocialService(users *repository.UserRepository, follows *repository.FollowRepository) *SocialService {
-	return &SocialService{users: users, follows: follows}
+func NewSocialService(
+	users *repository.UserRepository,
+	follows *repository.FollowRepository,
+	notifications *NotificationService,
+) *SocialService {
+	return &SocialService{users: users, follows: follows, notifications: notifications}
 }
 
 func (s *SocialService) Follow(userID, targetID uint) error {
@@ -33,11 +38,23 @@ func (s *SocialService) Follow(userID, targetID uint) error {
 	if _, err := s.findUser(targetID); err != nil {
 		return err
 	}
-	return s.follows.Create(userID, targetID)
+
+	created, err := s.follows.Create(userID, targetID)
+	if err != nil {
+		return err
+	}
+	if created {
+		s.notifications.Notify(targetID, userID, model.NotifFollow, 0, "")
+	}
+	return nil
 }
 
 func (s *SocialService) Unfollow(userID, targetID uint) error {
-	return s.follows.Delete(userID, targetID)
+	if err := s.follows.Delete(userID, targetID); err != nil {
+		return err
+	}
+	s.notifications.Retract(targetID, userID, model.NotifFollow, 0)
+	return nil
 }
 
 // Profile = profil publik seseorang, dilihat oleh viewerID.

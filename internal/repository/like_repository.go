@@ -16,9 +16,11 @@ func NewLikeRepository(db *gorm.DB) *LikeRepository {
 }
 
 // Create aman dipanggil berulang: kalau sudah menyukai, tidak error dan tidak dobel.
-func (r *LikeRepository) Create(userID, activityID uint) error {
+// Mengembalikan true kalau barisnya benar-benar baru dibuat.
+func (r *LikeRepository) Create(userID, activityID uint) (bool, error) {
 	l := &model.Like{UserID: userID, ActivityID: activityID}
-	return r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(l).Error
+	res := r.db.Clauses(clause.OnConflict{DoNothing: true}).Create(l)
+	return res.RowsAffected > 0, res.Error
 }
 
 // Delete aman dipanggil berulang: kalau memang belum menyukai, tidak error.

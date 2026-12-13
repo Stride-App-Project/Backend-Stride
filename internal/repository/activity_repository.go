@@ -81,13 +81,37 @@ func (r *ActivityRepository) FindByIDAndUser(id, userID uint) (*model.Activity, 
 	return &a, nil
 }
 
+// Judul banyak aktivitas sekaligus (satu query), dipakai untuk teks notifikasi.
+func (r *ActivityRepository) TitlesByIDs(ids []uint) (map[uint]string, error) {
+	result := make(map[uint]string, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+
+	var rows []struct {
+		ID    uint
+		Title string
+	}
+	err := r.db.Model(&model.Activity{}).
+		Select("id, title").
+		Where("id IN ?", ids).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.ID] = row.Title
+	}
+	return result, nil
+}
+
 // Hanya kolom yang boleh diedit yang ditulis. Select dipakai supaya nilai kosong tetap tersimpan
 // dan kolom lain (misalnya route) tidak ditulis ulang.
 func (r *ActivityRepository) UpdateEditable(a *model.Activity) error {
 	return r.db.Model(a).Select("Title", "Type", "Visibility").Updates(a).Error
 }
 
-// Menghapus aktivitas milik user beserta suka dan komentarnya, dalam satu transaksi.
+// Menghapus aktivitas milik user beserta suka, komentar, dan notifikasinya, dalam satu transaksi.
 // Mengembalikan jumlah aktivitas yang terhapus (0 berarti tidak ada atau bukan milik user).
 func (r *ActivityRepository) DeleteByIDAndUser(id, userID uint) (int64, error) {
 	var affected int64
@@ -103,7 +127,10 @@ func (r *ActivityRepository) DeleteByIDAndUser(id, userID uint) (int64, error) {
 		if err := tx.Where("activity_id = ?", id).Delete(&model.Like{}).Error; err != nil {
 			return err
 		}
-		return tx.Where("activity_id = ?", id).Delete(&model.Comment{}).Error
+		if err := tx.Where("activity_id = ?", id).Delete(&model.Comment{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("activity_id = ?", id).Delete(&model.Notification{}).Error
 	})
 	return affected, err
 }
