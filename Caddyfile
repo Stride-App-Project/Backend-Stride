@@ -1,0 +1,4 @@
+# Caddy otomatis mengurus sertifikat HTTPS untuk domain ini.
+{$DOMAIN} {
+	reverse_proxy api:8080
+}
