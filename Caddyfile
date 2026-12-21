@@ -1,4 +1,8 @@
 # Caddy otomatis mengurus sertifikat HTTPS untuk domain ini.
 {$DOMAIN} {
+	# Batas ukuran upload: 4 gambar x 5 MB ditambah sedikit ruang.
+	request_body {
+		max_size 25MB
+	}
 	reverse_proxy api:8080
 }

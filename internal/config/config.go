@@ -16,11 +16,11 @@ type Config struct {
 	DBName         string
 	JWTSecret      string
 	JWTExpireHours int
+	UploadDir      string // folder tempat gambar post disimpan
 }
 
 func Load() Config {
-	_ = godotenv.Load()
-	_ = godotenv.Load("../../.env") // baca file .env kalau ada
+	_ = godotenv.Load() // baca file .env kalau ada
 
 	hours, err := strconv.Atoi(getEnv("JWT_EXPIRE_HOURS", "72"))
 	if err != nil || hours <= 0 {
@@ -36,6 +36,7 @@ func Load() Config {
 		DBName:         getEnv("DB_NAME", "stride"),
 		JWTSecret:      getEnv("JWT_SECRET", ""),
 		JWTExpireHours: hours,
+		UploadDir:      getEnv("UPLOAD_DIR", "./uploads"),
 	}
 }
 

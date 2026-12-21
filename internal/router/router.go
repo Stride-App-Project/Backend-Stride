@@ -20,6 +20,8 @@ func Setup(
 	engagementHandler *handler.EngagementHandler,
 	leaderboardHandler *handler.LeaderboardHandler,
 	notificationHandler *handler.NotificationHandler,
+	postHandler *handler.PostHandler,
+	mediaHandler *handler.MediaHandler,
 	authService *service.AuthService,
 ) *gin.Engine {
 	r := gin.Default()
@@ -27,6 +29,9 @@ func Setup(
 	r.GET("/ping", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"message": "pong"})
 	})
+
+	// Gambar (tanpa login, nama file acak)
+	r.GET("/media/:name", mediaHandler.Serve)
 
 	// Tanpa login
 	auth := r.Group("/auth")
@@ -56,6 +61,11 @@ func Setup(
 		protected.GET("/activities/:id/comments", engagementHandler.Comments)
 		protected.DELETE("/comments/:id", engagementHandler.DeleteComment)
 
+		// Post gambar
+		protected.POST("/posts", postHandler.Create)
+		protected.GET("/posts/:id", postHandler.Get)
+		protected.DELETE("/posts/:id", postHandler.Delete)
+
 		protected.GET("/feed", activityHandler.Feed)
 		protected.GET("/leaderboard", leaderboardHandler.Get)
 
@@ -74,6 +84,7 @@ func Setup(
 		protected.GET("/users/:id/followers", socialHandler.Followers)
 		protected.GET("/users/:id/following", socialHandler.Following)
 		protected.GET("/users/:id/activities", activityHandler.UserActivities)
+		protected.GET("/users/:id/posts", postHandler.UserPosts)
 	}
 
 	return r

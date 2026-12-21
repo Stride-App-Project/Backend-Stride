@@ -33,8 +33,16 @@ func main() {
 		&model.Like{},
 		&model.Comment{},
 		&model.Notification{},
+		&model.Post{},
+		&model.PostImage{},
 	); err != nil {
 		log.Fatal("gagal migrate: ", err)
+	}
+
+	// Folder penyimpanan gambar (dibuat kalau belum ada).
+	imageService, err := service.NewImageService(cfg.UploadDir)
+	if err != nil {
+		log.Fatal("gagal menyiapkan folder upload: ", err)
 	}
 
 	// Rakit semua lapisan: repository -> service -> handler -> router.
@@ -45,6 +53,7 @@ func main() {
 	commentRepo := repository.NewCommentRepository(db)
 	leaderboardRepo := repository.NewLeaderboardRepository(db)
 	notificationRepo := repository.NewNotificationRepository(db)
+	postRepo := repository.NewPostRepository(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
 	notificationService := service.NewNotificationService(notificationRepo, userRepo, activityRepo)
@@ -54,6 +63,7 @@ func main() {
 	socialService := service.NewSocialService(userRepo, followRepo, notificationService)
 	engagementService := service.NewEngagementService(activityService, activityRepo, userRepo, followRepo, likeRepo, commentRepo, notificationService)
 	leaderboardService := service.NewLeaderboardService(leaderboardRepo)
+	postService := service.NewPostService(postRepo, userRepo, followRepo, imageService)
 
 	authHandler := handler.NewAuthHandler(authService)
 	userHandler := handler.NewUserHandler(profileService)
@@ -63,8 +73,10 @@ func main() {
 	engagementHandler := handler.NewEngagementHandler(engagementService)
 	leaderboardHandler := handler.NewLeaderboardHandler(leaderboardService)
 	notificationHandler := handler.NewNotificationHandler(notificationService)
+	postHandler := handler.NewPostHandler(postService)
+	mediaHandler := handler.NewMediaHandler(imageService)
 
-	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, leaderboardHandler, notificationHandler, authService)
+	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, leaderboardHandler, notificationHandler, postHandler, mediaHandler, authService)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}
