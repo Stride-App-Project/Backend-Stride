@@ -31,6 +31,9 @@ services:
       DB_NAME: ${DB_NAME}
       JWT_SECRET: ${JWT_SECRET}
       JWT_EXPIRE_HOURS: ${JWT_EXPIRE_HOURS:-72}
+      UPLOAD_DIR: /data/uploads
+    volumes:
+      - stride_uploads:/data/uploads
 
   caddy:
     image: caddy:2
@@ -49,5 +52,6 @@ services:
 
 volumes:
   stride_pgdata:
+  stride_uploads:
   caddy_data:
   caddy_config:
