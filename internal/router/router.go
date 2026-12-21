@@ -22,6 +22,7 @@ func Setup(
 	notificationHandler *handler.NotificationHandler,
 	postHandler *handler.PostHandler,
 	mediaHandler *handler.MediaHandler,
+	feedHandler *handler.FeedHandler,
 	authService *service.AuthService,
 ) *gin.Engine {
 	r := gin.Default()
@@ -66,7 +67,7 @@ func Setup(
 		protected.GET("/posts/:id", postHandler.Get)
 		protected.DELETE("/posts/:id", postHandler.Delete)
 
-		protected.GET("/feed", activityHandler.Feed)
+		protected.GET("/feed", feedHandler.Get) // aktivitas dan post tercampur
 		protected.GET("/leaderboard", leaderboardHandler.Get)
 
 		// Notifikasi

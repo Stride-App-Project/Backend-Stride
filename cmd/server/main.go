@@ -54,6 +54,7 @@ func main() {
 	leaderboardRepo := repository.NewLeaderboardRepository(db)
 	notificationRepo := repository.NewNotificationRepository(db)
 	postRepo := repository.NewPostRepository(db)
+	feedRepo := repository.NewFeedRepository(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
 	notificationService := service.NewNotificationService(notificationRepo, userRepo, activityRepo)
@@ -64,6 +65,7 @@ func main() {
 	engagementService := service.NewEngagementService(activityService, activityRepo, userRepo, followRepo, likeRepo, commentRepo, notificationService)
 	leaderboardService := service.NewLeaderboardService(leaderboardRepo)
 	postService := service.NewPostService(postRepo, userRepo, followRepo, imageService)
+	feedService := service.NewFeedService(feedRepo, postRepo, userRepo, activityService)
 
 	authHandler := handler.NewAuthHandler(authService)
 	userHandler := handler.NewUserHandler(profileService)
@@ -75,8 +77,9 @@ func main() {
 	notificationHandler := handler.NewNotificationHandler(notificationService)
 	postHandler := handler.NewPostHandler(postService)
 	mediaHandler := handler.NewMediaHandler(imageService)
+	feedHandler := handler.NewFeedHandler(feedService)
 
-	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, leaderboardHandler, notificationHandler, postHandler, mediaHandler, authService)
+	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, leaderboardHandler, notificationHandler, postHandler, mediaHandler, feedHandler, authService)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}
