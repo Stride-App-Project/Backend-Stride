@@ -39,10 +39,10 @@ func TestFeedQuery_Branches(t *testing.T) {
 }
 
 func TestFeedQuery_PlaceholderCount(t *testing.T) {
-	// Tiap cabang butuh 3 argumen, ditambah LIMIT dan OFFSET.
+	// Tiap cabang butuh 4 argumen, ditambah LIMIT dan OFFSET.
 	for _, kind := range []string{"", "activity", "post"} {
 		query, branches := feedQuery(kind)
-		if got, want := strings.Count(query, "?"), branches*3+2; got != want {
+		if got, want := strings.Count(query, "?"), branches*4+2; got != want {
 			t.Errorf("kind %q: jumlah ? = %d, want %d", kind, got, want)
 		}
 	}

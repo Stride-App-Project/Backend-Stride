@@ -17,23 +17,25 @@ type FeedRef struct {
 	SortAt time.Time
 }
 
-// Aktivitas: milik sendiri, atau milik orang yang diikuti dengan visibilitas public atau followers.
+// Aktivitas: semua yang public, milik orang yang diikuti dengan visibilitas followers, atau milik sendiri.
 const feedActivityBranch = `
 	SELECT CAST('activity' AS text) AS kind, id, started_at AS sort_at
 	FROM activities
-	WHERE (user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) AND visibility IN ?)
+	WHERE visibility = ?
+	   OR (user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) AND visibility = ?)
 	   OR user_id = ?`
 
 // Post: aturan visibilitasnya sama persis dengan aktivitas.
 const feedPostBranch = `
 	SELECT CAST('post' AS text) AS kind, id, created_at AS sort_at
 	FROM posts
-	WHERE (user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) AND visibility IN ?)
+	WHERE visibility = ?
+	   OR (user_id IN (SELECT followee_id FROM follows WHERE follower_id = ?) AND visibility = ?)
 	   OR user_id = ?`
 
 // feedQuery menyusun query UNION sesuai jenis yang diminta ("" = semua, "activity", atau "post").
-// Mengembalikan query dan jumlah cabangnya. Tiap cabang membutuhkan tiga argumen
-// (viewer, daftar visibilitas, viewer), diikuti LIMIT dan OFFSET di akhir.
+// Mengembalikan query dan jumlah cabangnya. Tiap cabang membutuhkan empat argumen
+// (public, viewer, followers, viewer), diikuti LIMIT dan OFFSET di akhir.
 func feedQuery(kind string) (string, int) {
 	branches := make([]string, 0, 2)
 	if kind == "" || kind == "activity" {
@@ -62,11 +64,10 @@ func NewFeedRepository(db *gorm.DB) *FeedRepository {
 // Isi lengkap tiap item diambil terpisah lewat ActivitiesByIDs dan PostsByIDs.
 func (r *FeedRepository) Refs(viewerID uint, kind string, limit, offset int) ([]FeedRef, error) {
 	query, branches := feedQuery(kind)
-	visibilities := []string{model.VisibilityPublic, model.VisibilityFollowers}
 
-	args := make([]interface{}, 0, branches*3+2)
+	args := make([]interface{}, 0, branches*4+2)
 	for i := 0; i < branches; i++ {
-		args = append(args, viewerID, visibilities, viewerID)
+		args = append(args, model.VisibilityPublic, viewerID, model.VisibilityFollowers, viewerID)
 	}
 	args = append(args, limit, offset)
 
