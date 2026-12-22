@@ -48,6 +48,7 @@ func Setup(
 	{
 		protected.GET("/me", userHandler.GetMe)
 		protected.PUT("/me", userHandler.UpdateMe)
+		protected.POST("/me/photo", userHandler.UploadPhoto)
 
 		protected.POST("/activities", activityHandler.Create)
 		protected.GET("/activities", activityHandler.List)

@@ -73,7 +73,7 @@ func main() {
 	feedService := service.NewFeedService(feedRepo, postRepo, userRepo, activityService, postService)
 
 	authHandler := handler.NewAuthHandler(authService)
-	userHandler := handler.NewUserHandler(profileService)
+	userHandler := handler.NewUserHandler(profileService, imageService, cfg.PublicBaseURL)
 	activityHandler := handler.NewActivityHandler(activityService)
 	statsHandler := handler.NewStatsHandler(statsService)
 	socialHandler := handler.NewSocialHandler(socialService)

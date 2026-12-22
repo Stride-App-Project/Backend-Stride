@@ -16,7 +16,8 @@ type Config struct {
 	DBName         string
 	JWTSecret      string
 	JWTExpireHours int
-	UploadDir      string // folder tempat gambar post disimpan
+	UploadDir      string // folder tempat gambar post & foto profil disimpan
+	PublicBaseURL  string // URL publik backend untuk membentuk link /media/...
 }
 
 func Load() Config {
@@ -37,6 +38,7 @@ func Load() Config {
 		JWTSecret:      getEnv("JWT_SECRET", ""),
 		JWTExpireHours: hours,
 		UploadDir:      getEnv("UPLOAD_DIR", "./uploads"),
+		PublicBaseURL:  getEnv("PUBLIC_BASE_URL", "http://localhost:8080"),
 	}
 }
 
