@@ -13,18 +13,20 @@ var ErrInvalidKind = errors.New("kind harus activity atau post")
 // FeedService menggabungkan aktivitas dan post dalam satu feed.
 type FeedService struct {
 	feed       *repository.FeedRepository
-	posts      *repository.PostRepository
+	postRepo   *repository.PostRepository
 	users      *repository.UserRepository
 	activities *ActivityService
+	posts      *PostService
 }
 
 func NewFeedService(
 	feed *repository.FeedRepository,
-	posts *repository.PostRepository,
+	postRepo *repository.PostRepository,
 	users *repository.UserRepository,
 	activities *ActivityService,
+	posts *PostService,
 ) *FeedService {
-	return &FeedService{feed: feed, posts: posts, users: users, activities: activities}
+	return &FeedService{feed: feed, postRepo: postRepo, users: users, activities: activities, posts: posts}
 }
 
 // Feed mengembalikan satu halaman item campuran, terbaru dulu. Tiap item punya field "kind":
@@ -66,14 +68,14 @@ func (s *FeedService) Feed(viewerID uint, kind string, page, limit int) ([]inter
 		}
 	}
 
-	// Post: gambar dan pemilik diambil masing-masing dengan satu query untuk seluruh halaman.
+	// Post: gambar, pemilik, dan jumlah suka/komentar masing-masing satu query untuk seluruh halaman.
 	postItems := make(map[uint]dto.FeedPost, len(postIDs))
 	if len(postIDs) > 0 {
 		posts, err := s.feed.PostsByIDs(postIDs)
 		if err != nil {
 			return nil, err
 		}
-		images, err := s.posts.ImagesByPostIDs(postIDs)
+		images, err := s.postRepo.ImagesByPostIDs(postIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -95,12 +97,16 @@ func (s *FeedService) Feed(viewerID uint, kind string, page, limit int) ([]inter
 			ownerByID[o.ID] = o
 		}
 
+		responses := make([]dto.PostResponse, 0, len(posts))
 		for i := range posts {
 			owner := ownerByID[posts[i].UserID]
-			postItems[posts[i].ID] = dto.FeedPost{
-				Kind:         "post",
-				PostResponse: toPostResponse(&posts[i], images[posts[i].ID], &owner),
-			}
+			responses = append(responses, toPostResponse(&posts[i], images[posts[i].ID], &owner))
+		}
+		if err := s.posts.addEngagement(viewerID, responses); err != nil {
+			return nil, err
+		}
+		for _, r := range responses {
+			postItems[r.ID] = dto.FeedPost{Kind: "post", PostResponse: r}
 		}
 	}
 

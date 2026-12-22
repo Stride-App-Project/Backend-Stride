@@ -27,10 +27,12 @@ var (
 )
 
 type PostService struct {
-	posts   *repository.PostRepository
-	users   *repository.UserRepository
-	follows *repository.FollowRepository
-	images  *ImageService
+	posts    *repository.PostRepository
+	users    *repository.UserRepository
+	follows  *repository.FollowRepository
+	images   *ImageService
+	likes    *repository.PostLikeRepository
+	comments *repository.PostCommentRepository
 }
 
 func NewPostService(
@@ -38,8 +40,17 @@ func NewPostService(
 	users *repository.UserRepository,
 	follows *repository.FollowRepository,
 	images *ImageService,
+	likes *repository.PostLikeRepository,
+	comments *repository.PostCommentRepository,
 ) *PostService {
-	return &PostService{posts: posts, users: users, follows: follows, images: images}
+	return &PostService{
+		posts:    posts,
+		users:    users,
+		follows:  follows,
+		images:   images,
+		likes:    likes,
+		comments: comments,
+	}
 }
 
 // Create memproses semua gambar, lalu menyimpan post dan gambarnya.
@@ -101,13 +112,14 @@ func (s *PostService) Create(userID uint, caption, visibility string, files []io
 	if err != nil {
 		return nil, err
 	}
-	res := toPostResponse(post, rows, owner)
+	res := toPostResponse(post, rows, owner) // post baru: suka dan komentar masih 0
 	return &res, nil
 }
 
-// Get: pemilik selalu boleh melihat, user lain hanya kalau visibilitasnya mengizinkan.
-// Kalau tidak boleh, balasannya sama dengan "tidak ada" supaya ID tidak bisa ditebak.
-func (s *PostService) Get(viewerID, id uint) (*dto.PostResponse, error) {
+// FindVisible mengembalikan post kalau viewer boleh melihatnya: pemilik selalu boleh,
+// user lain hanya kalau visibilitasnya mengizinkan. Kalau tidak boleh, balasannya sama
+// dengan "tidak ada" supaya ID tidak bisa ditebak.
+func (s *PostService) FindVisible(viewerID, id uint) (*model.Post, error) {
 	post, err := s.posts.FindByID(id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -123,6 +135,15 @@ func (s *PostService) Get(viewerID, id uint) (*dto.PostResponse, error) {
 	if !canSee {
 		return nil, ErrPostNotFound
 	}
+	return post, nil
+}
+
+// Get: detail satu post beserta jumlah suka dan komentar.
+func (s *PostService) Get(viewerID, id uint) (*dto.PostResponse, error) {
+	post, err := s.FindVisible(viewerID, id)
+	if err != nil {
+		return nil, err
+	}
 
 	owner, err := s.users.FindByID(post.UserID)
 	if err != nil {
@@ -133,8 +154,11 @@ func (s *PostService) Get(viewerID, id uint) (*dto.PostResponse, error) {
 		return nil, err
 	}
 
-	res := toPostResponse(post, images[post.ID], owner)
-	return &res, nil
+	items := []dto.PostResponse{toPostResponse(post, images[post.ID], owner)}
+	if err := s.addEngagement(viewerID, items); err != nil {
+		return nil, err
+	}
+	return &items[0], nil
 }
 
 // UserPosts: daftar post seseorang yang boleh dilihat viewer (untuk halaman profil).
@@ -170,10 +194,13 @@ func (s *PostService) UserPosts(viewerID, ownerID uint, page, limit int) ([]dto.
 	for i := range posts {
 		result = append(result, toPostResponse(&posts[i], images[posts[i].ID], owner))
 	}
+	if err := s.addEngagement(viewerID, result); err != nil {
+		return nil, err
+	}
 	return result, nil
 }
 
-// Delete menghapus post milik sendiri beserta file gambarnya.
+// Delete menghapus post milik sendiri beserta file gambar, suka, komentar, dan notifikasinya.
 func (s *PostService) Delete(userID, id uint) error {
 	post, err := s.posts.FindByID(id)
 	if err != nil {
@@ -202,6 +229,40 @@ func (s *PostService) Delete(userID, id uint) error {
 	// File dihapus setelah data di database berhasil dihapus.
 	for _, img := range images[id] {
 		s.images.Delete(img.FileName)
+	}
+	return nil
+}
+
+// addEngagement mengisi like_count, comment_count, dan liked_by_me untuk daftar post.
+// Satu query per jenis data untuk seluruh daftar, bukan satu query per post.
+func (s *PostService) addEngagement(viewerID uint, items []dto.PostResponse) error {
+	if len(items) == 0 {
+		return nil
+	}
+
+	ids := make([]uint, 0, len(items))
+	for _, it := range items {
+		ids = append(ids, it.ID)
+	}
+
+	likeCounts, err := s.likes.CountByPosts(ids)
+	if err != nil {
+		return err
+	}
+	commentCounts, err := s.comments.CountByPosts(ids)
+	if err != nil {
+		return err
+	}
+	liked, err := s.likes.LikedAmong(viewerID, ids)
+	if err != nil {
+		return err
+	}
+
+	for i := range items {
+		id := items[i].ID
+		items[i].LikeCount = likeCounts[id]
+		items[i].CommentCount = commentCounts[id]
+		items[i].LikedByMe = liked[id]
 	}
 	return nil
 }

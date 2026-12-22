@@ -15,14 +15,16 @@ type NotificationService struct {
 	repo       *repository.NotificationRepository
 	users      *repository.UserRepository
 	activities *repository.ActivityRepository
+	posts      *repository.PostRepository
 }
 
 func NewNotificationService(
 	repo *repository.NotificationRepository,
 	users *repository.UserRepository,
 	activities *repository.ActivityRepository,
+	posts *repository.PostRepository,
 ) *NotificationService {
-	return &NotificationService{repo: repo, users: users, activities: activities}
+	return &NotificationService{repo: repo, users: users, activities: activities, posts: posts}
 }
 
 // Notify membuat notifikasi untuk recipientID. Kegagalan hanya dicatat di log,
@@ -61,6 +63,36 @@ func (s *NotificationService) Notify(recipientID, actorID uint, typ string, acti
 	}
 }
 
+// NotifyPost sama seperti Notify, tetapi untuk aksi pada sebuah post foto.
+func (s *NotificationService) NotifyPost(recipientID, actorID uint, typ string, postID uint, preview string) {
+	if recipientID == actorID {
+		return
+	}
+
+	if typ != model.NotifComment {
+		exists, err := s.repo.ExistsPost(recipientID, actorID, typ, postID)
+		if err != nil {
+			log.Println("cek notifikasi post gagal:", err)
+			return
+		}
+		if exists {
+			return
+		}
+	}
+
+	id := postID
+	n := &model.Notification{
+		UserID:  recipientID,
+		ActorID: actorID,
+		Type:    typ,
+		PostID:  &id,
+		Preview: truncate(preview, previewMaxRunes),
+	}
+	if err := s.repo.Create(n); err != nil {
+		log.Println("buat notifikasi post gagal:", err)
+	}
+}
+
 // Retract menarik notifikasi saat aksinya dibatalkan (batal suka, berhenti mengikuti).
 func (s *NotificationService) Retract(recipientID, actorID uint, typ string, activityID uint) {
 	if err := s.repo.Delete(recipientID, actorID, typ, activityID); err != nil {
@@ -68,7 +100,15 @@ func (s *NotificationService) Retract(recipientID, actorID uint, typ string, act
 	}
 }
 
-// List mengembalikan notifikasi milik user, lengkap dengan data pelaku dan judul aktivitas.
+// RetractPost menarik notifikasi post saat aksinya dibatalkan.
+func (s *NotificationService) RetractPost(recipientID, actorID uint, typ string, postID uint) {
+	if err := s.repo.DeletePost(recipientID, actorID, typ, postID); err != nil {
+		log.Println("tarik notifikasi post gagal:", err)
+	}
+}
+
+// List mengembalikan notifikasi milik user, lengkap dengan data pelaku,
+// judul aktivitas, dan gambar pertama post.
 func (s *NotificationService) List(userID uint, unreadOnly bool, page, limit int) ([]dto.NotificationResponse, error) {
 	items, err := s.repo.List(userID, unreadOnly, limit, (page-1)*limit)
 	if err != nil {
@@ -79,6 +119,8 @@ func (s *NotificationService) List(userID uint, unreadOnly bool, page, limit int
 	actorIDs := make([]uint, 0, len(items))
 	activitySeen := make(map[uint]bool)
 	activityIDs := make([]uint, 0, len(items))
+	postSeen := make(map[uint]bool)
+	postIDs := make([]uint, 0, len(items))
 	for _, n := range items {
 		if !actorSeen[n.ActorID] {
 			actorSeen[n.ActorID] = true
@@ -87,6 +129,10 @@ func (s *NotificationService) List(userID uint, unreadOnly bool, page, limit int
 		if n.ActivityID != nil && !activitySeen[*n.ActivityID] {
 			activitySeen[*n.ActivityID] = true
 			activityIDs = append(activityIDs, *n.ActivityID)
+		}
+		if n.PostID != nil && !postSeen[*n.PostID] {
+			postSeen[*n.PostID] = true
+			postIDs = append(postIDs, *n.PostID)
 		}
 	}
 
@@ -103,6 +149,10 @@ func (s *NotificationService) List(userID uint, unreadOnly bool, page, limit int
 	if err != nil {
 		return nil, err
 	}
+	firstImages, err := s.posts.FirstImageNames(postIDs)
+	if err != nil {
+		return nil, err
+	}
 
 	result := make([]dto.NotificationResponse, 0, len(items))
 	for _, n := range items {
@@ -116,12 +166,18 @@ func (s *NotificationService) List(userID uint, unreadOnly bool, page, limit int
 				PhotoURL: actor.PhotoURL,
 			},
 			ActivityID: n.ActivityID,
+			PostID:     n.PostID,
 			Preview:    n.Preview,
 			IsRead:     n.ReadAt != nil,
 			CreatedAt:  n.CreatedAt.UTC(),
 		}
 		if n.ActivityID != nil {
 			res.ActivityTitle = titles[*n.ActivityID]
+		}
+		if n.PostID != nil {
+			if name := firstImages[*n.PostID]; name != "" {
+				res.PostImageURL = imageURLPrefix + name
+			}
 		}
 		result = append(result, res)
 	}

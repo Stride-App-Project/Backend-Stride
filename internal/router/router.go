@@ -21,6 +21,7 @@ func Setup(
 	leaderboardHandler *handler.LeaderboardHandler,
 	notificationHandler *handler.NotificationHandler,
 	postHandler *handler.PostHandler,
+	postEngagementHandler *handler.PostEngagementHandler,
 	mediaHandler *handler.MediaHandler,
 	feedHandler *handler.FeedHandler,
 	authService *service.AuthService,
@@ -66,6 +67,14 @@ func Setup(
 		protected.POST("/posts", postHandler.Create)
 		protected.GET("/posts/:id", postHandler.Get)
 		protected.DELETE("/posts/:id", postHandler.Delete)
+
+		// Suka dan komentar untuk post foto
+		protected.POST("/posts/:id/like", postEngagementHandler.Like)
+		protected.DELETE("/posts/:id/like", postEngagementHandler.Unlike)
+		protected.GET("/posts/:id/likes", postEngagementHandler.Likers)
+		protected.POST("/posts/:id/comments", postEngagementHandler.AddComment)
+		protected.GET("/posts/:id/comments", postEngagementHandler.Comments)
+		protected.DELETE("/posts/:id/comments/:commentId", postEngagementHandler.DeleteComment)
 
 		protected.GET("/feed", feedHandler.Get) // aktivitas dan post tercampur
 		protected.GET("/leaderboard", leaderboardHandler.Get)

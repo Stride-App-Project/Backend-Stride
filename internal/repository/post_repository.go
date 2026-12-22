@@ -65,7 +65,7 @@ func (r *PostRepository) ListVisibleByUser(ownerID uint, visibilities []string, 
 	return items, err
 }
 
-// Menghapus post milik user beserta data gambarnya, dalam satu transaksi.
+// Menghapus post milik user beserta data gambar, suka, komentar, dan notifikasinya, dalam satu transaksi.
 // Mengembalikan jumlah post yang terhapus (0 berarti tidak ada atau bukan milik user).
 // File gambar di disk dihapus oleh service setelah transaksi ini berhasil.
 func (r *PostRepository) DeleteByIDAndUser(id, userID uint) (int64, error) {
@@ -79,7 +79,34 @@ func (r *PostRepository) DeleteByIDAndUser(id, userID uint) (int64, error) {
 		if affected == 0 {
 			return nil
 		}
-		return tx.Where("post_id = ?", id).Delete(&model.PostImage{}).Error
+		if err := tx.Where("post_id = ?", id).Delete(&model.PostImage{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("post_id = ?", id).Delete(&model.PostLike{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("post_id = ?", id).Delete(&model.PostComment{}).Error; err != nil {
+			return err
+		}
+		return tx.Where("post_id = ?", id).Delete(&model.Notification{}).Error
 	})
 	return affected, err
+}
+
+// Nama file gambar pertama (posisi 0) untuk banyak post sekaligus, dipakai sebagai thumbnail notifikasi.
+func (r *PostRepository) FirstImageNames(ids []uint) (map[uint]string, error) {
+	result := make(map[uint]string, len(ids))
+	if len(ids) == 0 {
+		return result, nil
+	}
+
+	var rows []model.PostImage
+	err := r.db.Where("post_id IN ? AND position = 0", ids).Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		result[row.PostID] = row.FileName
+	}
+	return result, nil
 }

@@ -35,6 +35,8 @@ func main() {
 		&model.Notification{},
 		&model.Post{},
 		&model.PostImage{},
+		&model.PostLike{},
+		&model.PostComment{},
 	); err != nil {
 		log.Fatal("gagal migrate: ", err)
 	}
@@ -54,18 +56,21 @@ func main() {
 	leaderboardRepo := repository.NewLeaderboardRepository(db)
 	notificationRepo := repository.NewNotificationRepository(db)
 	postRepo := repository.NewPostRepository(db)
+	postLikeRepo := repository.NewPostLikeRepository(db)
+	postCommentRepo := repository.NewPostCommentRepository(db)
 	feedRepo := repository.NewFeedRepository(db)
 
 	authService := service.NewAuthService(userRepo, cfg.JWTSecret, time.Duration(cfg.JWTExpireHours)*time.Hour)
-	notificationService := service.NewNotificationService(notificationRepo, userRepo, activityRepo)
+	notificationService := service.NewNotificationService(notificationRepo, userRepo, activityRepo, postRepo)
 	activityService := service.NewActivityService(activityRepo, userRepo, followRepo, likeRepo, commentRepo)
 	profileService := service.NewProfileService(userRepo, activityRepo)
 	statsService := service.NewStatsService(userRepo, activityRepo)
 	socialService := service.NewSocialService(userRepo, followRepo, notificationService)
 	engagementService := service.NewEngagementService(activityService, activityRepo, userRepo, followRepo, likeRepo, commentRepo, notificationService)
 	leaderboardService := service.NewLeaderboardService(leaderboardRepo)
-	postService := service.NewPostService(postRepo, userRepo, followRepo, imageService)
-	feedService := service.NewFeedService(feedRepo, postRepo, userRepo, activityService)
+	postService := service.NewPostService(postRepo, userRepo, followRepo, imageService, postLikeRepo, postCommentRepo)
+	postEngagementService := service.NewPostEngagementService(postService, postRepo, userRepo, followRepo, postLikeRepo, postCommentRepo, notificationService)
+	feedService := service.NewFeedService(feedRepo, postRepo, userRepo, activityService, postService)
 
 	authHandler := handler.NewAuthHandler(authService)
 	userHandler := handler.NewUserHandler(profileService)
@@ -76,10 +81,11 @@ func main() {
 	leaderboardHandler := handler.NewLeaderboardHandler(leaderboardService)
 	notificationHandler := handler.NewNotificationHandler(notificationService)
 	postHandler := handler.NewPostHandler(postService)
+	postEngagementHandler := handler.NewPostEngagementHandler(postEngagementService)
 	mediaHandler := handler.NewMediaHandler(imageService)
 	feedHandler := handler.NewFeedHandler(feedService)
 
-	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, leaderboardHandler, notificationHandler, postHandler, mediaHandler, feedHandler, authService)
+	r := router.Setup(authHandler, userHandler, activityHandler, statsHandler, socialHandler, engagementHandler, leaderboardHandler, notificationHandler, postHandler, postEngagementHandler, mediaHandler, feedHandler, authService)
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatal(err)
 	}
