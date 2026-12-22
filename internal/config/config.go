@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"strconv"
+	"strings"
 
 	"github.com/joho/godotenv"
 )
@@ -38,7 +39,7 @@ func Load() Config {
 		JWTSecret:      getEnv("JWT_SECRET", ""),
 		JWTExpireHours: hours,
 		UploadDir:      getEnv("UPLOAD_DIR", "./uploads"),
-		PublicBaseURL:  getEnv("PUBLIC_BASE_URL", "http://localhost:8080"),
+		PublicBaseURL:  strings.TrimRight(getEnv("PUBLIC_BASE_URL", "http://localhost:8080"), "/"),
 	}
 }
 
